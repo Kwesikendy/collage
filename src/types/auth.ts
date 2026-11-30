@@ -239,6 +239,12 @@ export function resolveCanonicalDashboard(role: UserRole): {
         title: 'People & Culture Operations Hub',
         accessibleTools: ['Staff Records', 'Attendance Log', 'Notice Board', 'Leave Approvals'],
       };
+    case 'accountant':
+      return {
+        viewId: 'AccountantDashboard',
+        title: 'Accounts & Financial Reconciliation Ledger',
+        accessibleTools: ['Financial Metrics', 'Tax Invoices', 'Payments & Collections', 'Rentals Queue'],
+      };
   }
 }
 
