@@ -1922,7 +1922,7 @@ function Dashboard() {
     (d) => d.kind === 'invoice' && d.status !== 'cancelled',
   );
   const outstandingTotal =
-    summary?.outstandingTotal ?? openInvoices.reduce((sum, d) => sum + d.balance, 0);
+    summary?.outstandingBalance ?? openInvoices.reduce((sum, d) => sum + d.balance, 0);
   const collectedThisMonth = summary?.collectedThisMonth ?? 0;
   const totalCleared = activeInvoices.reduce((sum, d) => sum + d.amountPaid, 0);
   const totalBilled = activeInvoices.reduce((sum, d) => sum + d.total, 0);
