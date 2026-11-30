@@ -39,7 +39,7 @@ import {
   computeSystemStorageMetrics,
 } from '@/types/workflows';
 
-const ROLES: WorkspaceRole[] = ['admin', 'marketer', 'hr'];
+const ROLES: WorkspaceRole[] = ['admin', 'marketer', 'hr', 'accountant'];
 
 // ============================================================================
 // ADMIN DASHBOARD HUB (Canonical Overview for Administrators)
@@ -946,6 +946,7 @@ export function AdminWorkspacePage() {
                     className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-mono uppercase font-bold text-neutral-900 focus:border-[#C61C2E] focus:outline-hidden"
                   >
                     <option value="marketer">Marketer</option>
+                    <option value="accountant">Accountant</option>
                     <option value="hr">HR</option>
                     <option value="admin">Administrator</option>
                   </select>

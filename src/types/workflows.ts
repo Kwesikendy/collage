@@ -157,7 +157,7 @@ export interface LeaveRequest {
 // ----------------------------------------------------------------------------
 // R5 Admin Models
 // ----------------------------------------------------------------------------
-export type WorkspaceRole = 'admin' | 'marketer' | 'hr';
+export type WorkspaceRole = 'admin' | 'marketer' | 'hr' | 'accountant';
 export type WorkspaceUserStatus = 'active' | 'suspended' | 'invited';
 
 export interface WorkspaceUser {
@@ -311,6 +311,15 @@ export function getCapabilitiesForRole(role: WorkspaceRole): RoleCapability {
         canManageFinances: false,
         canManageRentals: false,
         canManageStaff: true,
+        canManageUsers: false,
+        canViewSystemDiagnostics: false,
+      };
+    case 'accountant':
+      return {
+        canManageClients: true,
+        canManageFinances: true,
+        canManageRentals: true,
+        canManageStaff: false,
         canManageUsers: false,
         canViewSystemDiagnostics: false,
       };

@@ -79,7 +79,7 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   fullName: string;
-  role: 'admin' | 'marketer' | 'hr';
+  role: 'admin' | 'marketer' | 'hr' | 'accountant';
   status?: 'active' | 'suspended';
   office: string;
   createdAt: string;
@@ -892,7 +892,9 @@ function hydrateDoc(
 function mapUserRow(row: Record<string, unknown>): AuthUser {
   const rawRole = String(row.role || 'marketer');
   const role: AuthUser['role'] =
-    rawRole === 'admin' || rawRole === 'marketer' || rawRole === 'hr' ? rawRole : 'admin';
+    rawRole === 'admin' || rawRole === 'marketer' || rawRole === 'hr' || rawRole === 'accountant'
+      ? rawRole
+      : 'admin';
   const rawStatus = String(row.status || 'active');
   const status: 'active' | 'suspended' = rawStatus === 'suspended' ? 'suspended' : 'active';
   return {
@@ -1052,7 +1054,7 @@ export async function createAdminUserInDb(input: {
   fullName: string;
   firstName?: string;
   lastName?: string;
-  role?: 'admin' | 'marketer' | 'hr';
+  role?: 'admin' | 'marketer' | 'hr' | 'accountant';
   office?: string;
   password: string;
 }): Promise<AuthUser> {
@@ -1068,7 +1070,10 @@ export async function createAdminUserInDb(input: {
   const password = input.password || '';
   const office = (input.office || 'Accra HQ').trim() || 'Accra HQ';
   const role: AuthUser['role'] =
-    input.role === 'admin' || input.role === 'marketer' || input.role === 'hr'
+    input.role === 'admin' ||
+    input.role === 'marketer' ||
+    input.role === 'hr' ||
+    input.role === 'accountant'
       ? input.role
       : 'marketer';
 
@@ -1113,7 +1118,7 @@ export async function createAdminUserInDb(input: {
 export async function updateAdminUserInDb(
   id: string,
   input: {
-    role?: 'admin' | 'marketer' | 'hr';
+    role?: 'admin' | 'marketer' | 'hr' | 'accountant';
     status?: 'active' | 'suspended';
     office?: string;
     password?: string;
@@ -1129,7 +1134,10 @@ export async function updateAdminUserInDb(
   }
 
   const nextRole: AuthUser['role'] =
-    input.role === 'admin' || input.role === 'marketer' || input.role === 'hr'
+    input.role === 'admin' ||
+    input.role === 'marketer' ||
+    input.role === 'hr' ||
+    input.role === 'accountant'
       ? input.role
       : (String(existing.role) as AuthUser['role']);
   const nextStatus: 'active' | 'suspended' =

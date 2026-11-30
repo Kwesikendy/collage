@@ -368,9 +368,17 @@ const hrNav = [
   { href: '/attendance', label: 'Attendance', icon: CalendarCheck },
 ];
 
+const accountantNav = [
+  { href: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+  { href: '/clients', label: 'Clients', icon: Users },
+  { href: '/invoices', label: 'Invoices', icon: ReceiptText },
+  { href: '/operations', label: 'Rentals & Production', icon: Layers },
+];
+
 function getNavigationItemsForRole(role: UserRole) {
   if (role === 'marketer') return marketerNav;
   if (role === 'hr') return hrNav;
+  if (role === 'accountant') return accountantNav;
   return adminNav;
 }
 
@@ -439,7 +447,14 @@ function Shell({ children }: { children: ReactNode }) {
   }
 
   const currentRole: UserRole = (user.role as UserRole) || 'marketer';
-  const roleName = currentRole === 'admin' ? 'Admin' : currentRole === 'marketer' ? 'Marketer' : 'HR';
+  const roleName =
+    currentRole === 'admin'
+      ? 'Admin'
+      : currentRole === 'marketer'
+        ? 'Marketer'
+        : currentRole === 'accountant'
+          ? 'Accountant'
+          : 'HR';
   const nav = getNavigationItemsForRole(currentRole);
   const page = nav.find((x) => location === x.href || location.startsWith(`${x.href}/`))?.label ?? (location === '/privacy' ? 'Privacy Policy' : 'Overview');
 
@@ -5627,11 +5642,11 @@ function Router() {
           )}
         </Route>
 
-        {/* Shared Admin & Marketer Routes (with strict per-marketer client isolation) */}
+        {/* Shared Admin, Marketer & Accountant Routes */}
         <Route path="/clients">
           {() => (
             <Shell>
-              <RoleGuard allowedRoles={['admin', 'marketer']}>
+              <RoleGuard allowedRoles={['admin', 'marketer', 'accountant']}>
                 <ClientList />
               </RoleGuard>
             </Shell>
@@ -5640,7 +5655,7 @@ function Router() {
         <Route path="/clients/:id">
           {() => (
             <Shell>
-              <RoleGuard allowedRoles={['admin', 'marketer']}>
+              <RoleGuard allowedRoles={['admin', 'marketer', 'accountant']}>
                 <ClientDetail />
               </RoleGuard>
             </Shell>
@@ -5649,7 +5664,7 @@ function Router() {
         <Route path="/quotations">
           {() => (
             <Shell>
-              <RoleGuard allowedRoles={['admin', 'marketer']}>
+              <RoleGuard allowedRoles={['admin', 'marketer', 'accountant']}>
                 <DocumentList kind="quotation" />
               </RoleGuard>
             </Shell>
@@ -5658,7 +5673,7 @@ function Router() {
         <Route path="/quotations/:id">
           {() => (
             <Shell>
-              <RoleGuard allowedRoles={['admin', 'marketer']}>
+              <RoleGuard allowedRoles={['admin', 'marketer', 'accountant']}>
                 <DocumentDetail />
               </RoleGuard>
             </Shell>
@@ -5667,7 +5682,7 @@ function Router() {
         <Route path="/invoices">
           {() => (
             <Shell>
-              <RoleGuard allowedRoles={['admin', 'marketer']}>
+              <RoleGuard allowedRoles={['admin', 'marketer', 'accountant']}>
                 <DocumentList kind="invoice" />
               </RoleGuard>
             </Shell>
@@ -5676,7 +5691,7 @@ function Router() {
         <Route path="/invoices/:id">
           {() => (
             <Shell>
-              <RoleGuard allowedRoles={['admin', 'marketer']}>
+              <RoleGuard allowedRoles={['admin', 'marketer', 'accountant']}>
                 <DocumentDetail />
               </RoleGuard>
             </Shell>
@@ -5685,7 +5700,7 @@ function Router() {
         <Route path="/operations">
           {() => (
             <Shell>
-              <RoleGuard allowedRoles={['admin']}>
+              <RoleGuard allowedRoles={['admin', 'accountant']}>
                 <OperationsView />
               </RoleGuard>
             </Shell>

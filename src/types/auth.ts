@@ -2,7 +2,7 @@
 // Authoritative Domain Models and Contracts (Unified Auth & Adaptive Shell)
 // ============================================================================
 
-export type UserRole = 'admin' | 'marketer' | 'hr';
+export type UserRole = 'admin' | 'marketer' | 'hr' | 'accountant';
 
 export interface WorkspaceUser {
   id: string;
@@ -120,11 +120,11 @@ export const PRESEEDED_ACCOUNTS: Record<
 
 // Canonical Navigation Items Matrix
 export const ALL_WORKSPACE_NAV_ITEMS: NavItemConfig[] = [
-  // Admin Navigation
-  { href: '/dashboard', label: 'Overview', iconName: 'LayoutDashboard', requiredRoles: ['admin'] },
-  { href: '/clients', label: 'Clients Directory', iconName: 'Users', requiredRoles: ['admin', 'marketer'] },
-  { href: '/invoices', label: 'Tax Invoices', iconName: 'ReceiptText', requiredRoles: ['admin', 'marketer'] },
-  { href: '/operations', label: 'Rentals & Production', iconName: 'Layers', requiredRoles: ['admin'] },
+  // Admin & Accountant Navigation
+  { href: '/dashboard', label: 'Overview', iconName: 'LayoutDashboard', requiredRoles: ['admin', 'accountant'] },
+  { href: '/clients', label: 'Clients Directory', iconName: 'Users', requiredRoles: ['admin', 'marketer', 'accountant'] },
+  { href: '/invoices', label: 'Tax Invoices', iconName: 'ReceiptText', requiredRoles: ['admin', 'marketer', 'accountant'] },
+  { href: '/operations', label: 'Rentals & Production', iconName: 'Layers', requiredRoles: ['admin', 'accountant'] },
   { href: '/admin/users', label: 'User & Role Access', iconName: 'UserCheck', requiredRoles: ['admin'] },
   { href: '/admin/system', label: 'System Diagnostics', iconName: 'Activity', requiredRoles: ['admin'] },
 

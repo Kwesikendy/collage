@@ -1252,7 +1252,7 @@ function isBrowserRuntime(): boolean {
   );
 }
 
-export type UserRole = 'admin' | 'marketer' | 'hr';
+export type UserRole = 'admin' | 'marketer' | 'hr' | 'accountant';
 
 const AUTH_TOKEN_KEY = 'collat_auth_token_v1';
 const AUTH_USER_KEY = 'collat_auth_user_v1';
@@ -2736,7 +2736,7 @@ function handleApiRequest(
     if (!input.email?.trim() || !input.fullName?.trim()) {
       throw new ApiError(400, 'Email and full name are required.', { error: 'Missing fields.' }, { method, url: rawUrl });
     }
-    const validRoles: WorkspaceRole[] = ['admin', 'marketer', 'hr'];
+    const validRoles: WorkspaceRole[] = ['admin', 'marketer', 'hr', 'accountant'];
     const role = (input.role as WorkspaceRole) || 'marketer';
     if (!validRoles.includes(role)) {
       throw new ApiError(400, `Invalid role: ${input.role}. Must be admin, marketer, or hr.`, { error: 'Invalid role.' }, { method, url: rawUrl });
@@ -2775,7 +2775,7 @@ function handleApiRequest(
     }
     const input = parseBody<Partial<WorkspaceUser>>();
     if (input.role !== undefined) {
-      const validRoles: WorkspaceRole[] = ['admin', 'marketer', 'hr'];
+      const validRoles: WorkspaceRole[] = ['admin', 'marketer', 'hr', 'accountant'];
       if (!validRoles.includes(input.role as WorkspaceRole)) {
         throw new ApiError(400, `Invalid role: ${input.role}. Must be admin, marketer, or hr.`, { error: 'Invalid role.' }, { method, url: rawUrl });
       }
