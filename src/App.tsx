@@ -1913,19 +1913,32 @@ function Dashboard() {
     (d) => d.kind === 'invoice' && d.balance > 0 && d.status !== 'cancelled',
   );
   const ops = getOperationsData();
-  const activeRentalsCount =
-    ops.rentals.filter((r) => r.status !== 'returned').length || 3;
-  const activePrintJobsCount =
-    ops.productionOrders.filter((p) => p.status !== 'delivered').length || 2;
+  const activeRentalsCount = ops.rentals.filter((r) => r.status !== 'returned').length;
+  const activePrintJobsCount = ops.productionOrders.filter(
+    (p) => p.status !== 'delivered',
+  ).length;
 
-  const ecobankInvoice =
-    openInvoices.find((d) => d.number === '00221026.01') ||
-    allDocs.find((d) => d.number === '00221026.01') ||
-    openInvoices[0];
-  const eugeniaInvoice =
-    openInvoices.find((d) => d.number === '00211026.01') ||
-    allDocs.find((d) => d.number === '00211026.01') ||
-    openInvoices[1];
+  const activeInvoices = allDocs.filter(
+    (d) => d.kind === 'invoice' && d.status !== 'cancelled',
+  );
+  const outstandingTotal =
+    summary?.outstandingTotal ?? openInvoices.reduce((sum, d) => sum + d.balance, 0);
+  const collectedThisMonth = summary?.collectedThisMonth ?? 0;
+  const totalCleared = activeInvoices.reduce((sum, d) => sum + d.amountPaid, 0);
+  const totalBilled = activeInvoices.reduce((sum, d) => sum + d.total, 0);
+  const todayIso = today();
+  const overdueTotal = openInvoices
+    .filter((d) => Boolean(d.dueDate) && String(d.dueDate).slice(0, 10) < todayIso)
+    .reduce((sum, d) => sum + d.balance, 0);
+  const invoicedRemaining = Math.max(0, outstandingTotal - overdueTotal);
+  const recoveryPct =
+    totalBilled > 0 ? Math.min(100, Math.round((totalCleared / totalBilled) * 100)) : 0;
+  const clearedPct =
+    totalBilled > 0 ? Math.min(100, Math.round((totalCleared / totalBilled) * 100)) : 0;
+  const overduePct =
+    totalBilled > 0 ? Math.min(100 - clearedPct, Math.round((overdueTotal / totalBilled) * 100)) : 0;
+  const invoicedPct =
+    totalBilled > 0 ? Math.max(0, 100 - clearedPct - overduePct) : 0;
 
   const ledgerRows = allDocs.slice(0, 10).map((d) => ({
     id: d.id,
@@ -2017,10 +2030,10 @@ function Dashboard() {
                 OUTSTANDING RECEIVABLES
               </div>
               <div className="mt-2 text-[28px] font-semibold tracking-tight text-neutral-950 tabular-nums">
-                GH₵ 7,810.00
+                {fmt(outstandingTotal)}
               </div>
               <div className="mt-1.5 text-[12.5px] text-neutral-500">
-                {openInvoices.length || 2} active invoices awaiting settlement
+                {openInvoices.length} active {openInvoices.length === 1 ? 'invoice' : 'invoices'} awaiting settlement
               </div>
             </div>
 
@@ -2030,10 +2043,10 @@ function Dashboard() {
                 COLLECTED THIS MONTH
               </div>
               <div className="mt-2 text-[28px] font-semibold tracking-tight text-neutral-950 tabular-nums">
-                {summary ? fmt(summary.collectedThisMonth) : 'GH₵ 16,895.60'}
+                {fmt(collectedThisMonth)}
               </div>
               <div className="mt-1.5 text-[12.5px] text-neutral-500">
-                68% recovery rate against billed pool
+                {recoveryPct}% recovery rate against billed pool
               </div>
             </div>
 
@@ -2042,29 +2055,29 @@ function Dashboard() {
               <div>
                 <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.06em] text-neutral-500">
                   <span>RECONCILIATION PROGRESS</span>
-                  <span className="text-neutral-700 tabular-nums">68% CLEARED</span>
+                  <span className="text-neutral-700 tabular-nums">{clearedPct}% CLEARED</span>
                 </div>
 
                 {/* Clean Segmented Bar */}
                 <div
                   className="mt-3.5 flex h-2.5 w-full overflow-hidden rounded-full bg-neutral-200/60 gap-0.5"
                   role="img"
-                  aria-label="Reconciliation progress: 68% cleared, 24% invoiced, 8% overdue"
+                  aria-label={`Reconciliation progress: ${clearedPct}% cleared, ${invoicedPct}% invoiced, ${overduePct}% overdue`}
                 >
                   <div
                     className="h-full bg-emerald-600 transition-all duration-300"
-                    style={{ width: '68%' }}
-                    title="Cleared: GH₵ 16,895.60"
+                    style={{ width: `${clearedPct}%` }}
+                    title={`Cleared: ${fmt(totalCleared)}`}
                   />
                   <div
                     className="h-full bg-neutral-400 transition-all duration-300"
-                    style={{ width: '24%' }}
-                    title="Invoiced: GH₵ 6,004.00"
+                    style={{ width: `${invoicedPct}%` }}
+                    title={`Invoiced: ${fmt(invoicedRemaining)}`}
                   />
                   <div
                     className="h-full bg-[#E02B20] transition-all duration-300"
-                    style={{ width: '8%' }}
-                    title="Overdue: GH₵ 1,896.00"
+                    style={{ width: `${overduePct}%` }}
+                    title={`Overdue: ${fmt(overdueTotal)}`}
                   />
                 </div>
               </div>
@@ -2072,15 +2085,15 @@ function Dashboard() {
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-neutral-600 tabular-nums">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-emerald-600" />
-                  <span>Cleared 16,895.60</span>
+                  <span>Cleared {fmt(totalCleared).replace('GHS ', '')}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-neutral-400" />
-                  <span>Invoiced 6,004.00</span>
+                  <span>Invoiced {fmt(invoicedRemaining).replace('GHS ', '')}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-[#E02B20]">
                   <span className="h-2 w-2 rounded-full bg-[#E02B20]" />
-                  <span>Overdue 1,896.00</span>
+                  <span>Overdue {fmt(overdueTotal).replace('GHS ', '')}</span>
                 </span>
               </div>
             </div>
@@ -2215,81 +2228,54 @@ function Dashboard() {
                   <div className="skeleton h-8 w-20 rounded-lg" />
                 </div>
               </div>
+            ) : openInvoices.length === 0 ? (
+              <div className="py-6 text-center text-[12.5px] text-neutral-500">
+                No pending collections. All issued invoices are settled.
+              </div>
             ) : (
               <div className="mt-3 divide-y divide-neutral-200/60">
-                {/* Card 1: Ecobank Ghana PLC */}
-                <div className="flex items-center justify-between gap-4 py-3.5 first:pt-1">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Link
-                        href={ecobankInvoice ? `/invoices/${ecobankInvoice.id}` : '/invoices'}
-                        className="truncate text-[13.5px] font-medium text-neutral-900 no-underline hover:text-[#E02B20]"
-                      >
-                        {ecobankInvoice ? ecobankInvoice.clientName : 'Ecobank Ghana PLC'}
-                      </Link>
-                      <span className="text-neutral-300">·</span>
-                      <span className="text-[13px] font-semibold text-neutral-900 tabular-nums">
-                        {ecobankInvoice ? fmt(ecobankInvoice.balance) : 'GH₵ 0.00'}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[12px] text-neutral-500">
-                      {ecobankInvoice ? `Due in 4 days · Invoice ${ecobankInvoice.number}` : 'Reconciled · No pending balance'}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      ecobankInvoice
-                        ? setPayingDoc(ecobankInvoice)
-                        : navigate('/invoices')
-                    }
-                    className="shrink-0 rounded-lg border border-neutral-300/90 bg-white/80 px-3.5 py-1.5 text-[12px] font-medium text-neutral-800 transition-all duration-200 hover:border-neutral-900 hover:bg-neutral-900 hover:text-white cursor-pointer"
-                  >
-                    Collect
-                  </button>
-                </div>
-
-                {/* Card 2: Eugenia */}
-                <div className="flex items-center justify-between gap-4 py-3.5 last:pb-1">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Link
-                        href={eugeniaInvoice ? `/invoices/${eugeniaInvoice.id}` : '/invoices'}
-                        className="truncate text-[13.5px] font-medium text-neutral-900 no-underline hover:text-[#E02B20]"
-                      >
-                        {eugeniaInvoice ? eugeniaInvoice.clientName : 'Eugenia'}
-                      </Link>
-                      <span className="text-neutral-300">·</span>
-                      <span className="text-[13px] font-semibold text-neutral-900 tabular-nums">
-                        {eugeniaInvoice ? fmt(eugeniaInvoice.balance) : 'GH₵ 0.00'}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[12px]">
-                      {eugeniaInvoice ? (
-                        <>
-                          <span className="font-medium text-[#E02B20]">Overdue</span>
+                {openInvoices.slice(0, 4).map((inv) => {
+                  const isOverdue = Boolean(inv.dueDate) && String(inv.dueDate).slice(0, 10) < todayIso;
+                  return (
+                    <div key={inv.id} className="flex items-center justify-between gap-4 py-3.5 first:pt-1 last:pb-1">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <Link
+                            href={`/invoices/${inv.id}`}
+                            className="truncate text-[13.5px] font-medium text-neutral-900 no-underline hover:text-[#E02B20]"
+                          >
+                            {inv.clientName}
+                          </Link>
                           <span className="text-neutral-300">·</span>
-                          <span className="text-neutral-500">{`Invoice ${eugeniaInvoice.number}`}</span>
-                        </>
-                      ) : (
-                        <span className="text-neutral-500">Reconciled · No pending balance</span>
-                      )}
-                    </div>
-                  </div>
+                          <span className="text-[13px] font-semibold text-neutral-900 tabular-nums">
+                            {fmt(inv.balance)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[12px]">
+                          {isOverdue ? (
+                            <>
+                              <span className="font-medium text-[#E02B20]">Overdue</span>
+                              <span className="text-neutral-300">·</span>
+                            </>
+                          ) : null}
+                          <span className="text-neutral-500">{`Invoice ${inv.number}`}</span>
+                        </div>
+                      </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      eugeniaInvoice
-                        ? setPayingDoc(eugeniaInvoice)
-                        : navigate('/invoices')
-                    }
-                    className="shrink-0 rounded-lg border border-[#E02B20]/35 bg-[#E02B20]/[0.06] px-3.5 py-1.5 text-[12px] font-medium text-[#E02B20] transition-all duration-200 hover:border-[#E02B20] hover:bg-[#E02B20] hover:text-white cursor-pointer"
-                  >
-                    Collect
-                  </button>
-                </div>
+                      <button
+                        type="button"
+                        onClick={() => setPayingDoc(inv)}
+                        className={`shrink-0 rounded-lg border px-3.5 py-1.5 text-[12px] font-medium transition-all duration-200 cursor-pointer ${
+                          isOverdue
+                            ? 'border-[#E02B20]/35 bg-[#E02B20]/[0.06] text-[#E02B20] hover:border-[#E02B20] hover:bg-[#E02B20] hover:text-white'
+                            : 'border-neutral-300/90 bg-white/80 text-neutral-800 hover:border-neutral-900 hover:bg-neutral-900 hover:text-white'
+                        }`}
+                      >
+                        Collect
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>

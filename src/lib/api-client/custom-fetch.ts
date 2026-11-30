@@ -1050,6 +1050,15 @@ function loadStore(): ErpStore {
     return createInitialStore();
   }
   try {
+    if (isBrowserRuntime()) {
+      const migratedKey = 'collat_erp_prod_clean_v1';
+      if (!window.localStorage.getItem(migratedKey)) {
+        const empty = createEmptyStore();
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(empty));
+        window.localStorage.setItem(migratedKey, '1');
+        return empty;
+      }
+    }
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const initial = getRuntimeDefaultStore();
