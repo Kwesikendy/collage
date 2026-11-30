@@ -372,6 +372,7 @@ export function AdminWorkspacePage() {
   const [newFullName, setNewFullName] = useState('');
   const [newRole, setNewRole] = useState<WorkspaceRole>('marketer');
   const [newOffice, setNewOffice] = useState('Accra HQ (Ridge)');
+  const [newPassword, setNewPassword] = useState('');
 
   useEffect(() => {
     loadData();
@@ -429,7 +430,10 @@ export function AdminWorkspacePage() {
 
   async function handleInviteSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!newEmail.trim() || !newFullName.trim()) return;
+    if (!newEmail.trim() || !newFullName.trim() || newPassword.length < 6) {
+      showToast('Full name, email, and a password of at least 6 characters are required.');
+      return;
+    }
 
     try {
       await customFetch('/api/admin/users', {
@@ -439,15 +443,17 @@ export function AdminWorkspacePage() {
           fullName: newFullName.trim(),
           role: newRole,
           office: newOffice.trim(),
+          password: newPassword,
         }),
       });
       showToast(`Operator "${newFullName}" authorized successfully.`);
       setIsInviteOpen(false);
       setNewEmail('');
       setNewFullName('');
+      setNewPassword('');
       loadData();
-    } catch {
-      showToast('Failed to add user account.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add user account.');
     }
   }
 
@@ -914,6 +920,19 @@ export function AdminWorkspacePage() {
                   placeholder="s.tawiah@collage.com.gh"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
+                  className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-xs text-neutral-900 focus:border-[#C61C2E] focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-neutral-700 font-medium mb-1">Initial Password *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="Minimum 6 characters"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-xs text-neutral-900 focus:border-[#C61C2E] focus:outline-hidden"
                 />
               </div>

@@ -3,24 +3,27 @@ import {
   HttpApiError,
   archiveClientInDb,
   convertQuotationInDb,
+  createAdminUserInDb,
   createClientInDb,
   createDocumentInDb,
   createProductionOrderInDb,
   createRentalInDb,
   deleteDocumentInDb,
   ensureDatabaseInitialized,
+  getAuthSetupStatus,
   getClientByIdFromDb,
   getDashboardSummaryFromDb,
   getDocumentByIdFromDb,
   getFullErpSnapshot,
   getUserByToken,
+  listAdminUsersFromDb,
   listClientsFromDb,
   listDocumentsFromDb,
   loginUser,
   logoutToken,
   recordPaymentInDb,
   registerUser,
-  resetDatabaseToSeed,
+  updateAdminUserInDb,
   updateClientInDb,
   updateDocumentInDb,
   updateProductionOrderStatusInDb,
@@ -98,15 +101,19 @@ export function createNeonApiMiddleware() {
         return;
       }
 
-      // POST /api/reset-demo
+      // POST /api/reset-demo (disabled in production)
       if (method === 'POST' && pathname === '/api/reset-demo') {
-        await resetDatabaseToSeed();
-        const snapshot = await getFullErpSnapshot();
-        sendJson(res, 200, snapshot);
+        sendJson(res, 403, { error: 'Demo reset is disabled in production.' });
         return;
       }
 
       // --- Auth routes ---
+      if (method === 'GET' && pathname === '/api/auth/setup-status') {
+        const status = await getAuthSetupStatus();
+        sendJson(res, 200, status);
+        return;
+      }
+
       if (method === 'POST' && pathname === '/api/auth/register') {
         const body = await readJsonBody(req);
         const result = await registerUser(body);
@@ -137,6 +144,42 @@ export function createNeonApiMiddleware() {
         }
         sendJson(res, 200, { user });
         return;
+      }
+
+      // --- Admin User Management (requires authenticated admin) ---
+      if (pathname === '/api/admin/users' || pathname.startsWith('/api/admin/users/')) {
+        const token = extractBearerToken(req);
+        const actor = await getUserByToken(token);
+        if (!actor) {
+          sendJson(res, 401, { error: 'Authentication required.' });
+          return;
+        }
+        if (actor.role !== 'admin') {
+          sendJson(res, 403, { error: 'Admin privileges required.' });
+          return;
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/users') {
+          const users = await listAdminUsersFromDb();
+          sendJson(res, 200, users);
+          return;
+        }
+
+        if (method === 'POST' && pathname === '/api/admin/users') {
+          const body = await readJsonBody(req);
+          const created = await createAdminUserInDb(body);
+          sendJson(res, 201, created);
+          return;
+        }
+
+        const adminUserMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+        if (method === 'PATCH' && adminUserMatch) {
+          const id = decodeURIComponent(adminUserMatch[1]);
+          const body = await readJsonBody(req);
+          const updated = await updateAdminUserInDb(id, body);
+          sendJson(res, 200, updated);
+          return;
+        }
       }
 
       // --- Dashboard Summary ---

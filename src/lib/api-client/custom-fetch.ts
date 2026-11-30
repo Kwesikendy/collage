@@ -1022,6 +1022,29 @@ function createInitialStore(): ErpStore {
   };
 }
 
+function createEmptyStore(): ErpStore {
+  return {
+    clients: [],
+    documents: [],
+    payments: [],
+    rentals: [],
+    productionOrders: [],
+    campaigns: [],
+    showcaseLinks: [],
+    staff: [],
+    notices: [],
+    attendance: [],
+    leaveRequests: [],
+    users: [],
+    auditLogs: [],
+    marketerTargets: [],
+  };
+}
+
+function getRuntimeDefaultStore(): ErpStore {
+  return isBrowserRuntime() ? createEmptyStore() : createInitialStore();
+}
+
 function loadStore(): ErpStore {
   if (typeof window === 'undefined') {
     return createInitialStore();
@@ -1029,40 +1052,40 @@ function loadStore(): ErpStore {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const seed = createInitialStore();
+      const initial = getRuntimeDefaultStore();
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       } catch {
         // Ignore storage write issues
       }
-      return seed;
+      return initial;
     }
 
     let parsed: any;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      // Corrupt JSON in localStorage: immediately re-seed and overwrite corrupted storage
-      const seed = createInitialStore();
+      // Corrupt JSON in localStorage: restore clean store
+      const initial = getRuntimeDefaultStore();
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       } catch {
         // Ignore storage write issues
       }
-      return seed;
+      return initial;
     }
 
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      const seed = createInitialStore();
+      const initial = getRuntimeDefaultStore();
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       } catch {
         // Ignore storage write issues
       }
-      return seed;
+      return initial;
     }
 
-    const seed = createInitialStore();
+    const seed = getRuntimeDefaultStore();
     let needsResave = false;
 
     if (!Array.isArray(parsed.clients)) {
@@ -1130,15 +1153,17 @@ function loadStore(): ErpStore {
         typeof c.id === 'string' &&
         typeof c.companyName === 'string',
     );
-    // Backfill default marketer ownership on pre-existing seed clients if missing
-    for (const c of parsed.clients) {
-      if (!c.assignedMarketerId && !c.assignedMarketerEmail) {
-        const seedClient = seed.clients.find((sc) => sc.id === c.id);
-        if (seedClient?.assignedMarketerId) {
-          c.assignedMarketerId = seedClient.assignedMarketerId;
-          c.assignedMarketerName = seedClient.assignedMarketerName;
-          c.assignedMarketerEmail = seedClient.assignedMarketerEmail;
-          needsResave = true;
+    // Backfill default marketer ownership on pre-existing seed clients only in test mode
+    if (!isBrowserRuntime()) {
+      for (const c of parsed.clients) {
+        if (!c.assignedMarketerId && !c.assignedMarketerEmail) {
+          const seedClient = seed.clients.find((sc) => sc.id === c.id);
+          if (seedClient?.assignedMarketerId) {
+            c.assignedMarketerId = seedClient.assignedMarketerId;
+            c.assignedMarketerName = seedClient.assignedMarketerName;
+            c.assignedMarketerEmail = seedClient.assignedMarketerEmail;
+            needsResave = true;
+          }
         }
       }
     }
@@ -1177,11 +1202,13 @@ function loadStore(): ErpStore {
     parsed.users = parsed.users.filter(
       (u: any) => u && typeof u === 'object' && typeof u.id === 'string',
     );
-    // Ensure Ama and Kwesi exist in store.users
-    for (const su of seed.users) {
-      if (!parsed.users.some((u: any) => u.email === su.email)) {
-        parsed.users.push(su);
-        needsResave = true;
+    // Ensure test seed users exist only in non-browser test mode
+    if (!isBrowserRuntime()) {
+      for (const su of seed.users) {
+        if (!parsed.users.some((u: any) => u.email === su.email)) {
+          parsed.users.push(su);
+          needsResave = true;
+        }
       }
     }
     parsed.auditLogs = parsed.auditLogs.filter(
@@ -1198,13 +1225,13 @@ function loadStore(): ErpStore {
 
     return parsed as ErpStore;
   } catch {
-    const seed = createInitialStore();
+    const initial = getRuntimeDefaultStore();
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
     } catch {
       // Ignore storage write issues
     }
-    return seed;
+    return initial;
   }
 }
 
@@ -1360,6 +1387,20 @@ export function clearAuthSession(): void {
   }
 }
 
+export async function fetchAuthSetupStatus(): Promise<{ needsInitialAdmin: boolean }> {
+  if (!isBrowserRuntime()) return { needsInitialAdmin: false };
+  try {
+    const res = await fetch(`${_baseUrl || ''}/api/auth/setup-status`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return { needsInitialAdmin: false };
+    const data = await res.json();
+    return { needsInitialAdmin: Boolean(data?.needsInitialAdmin) };
+  } catch {
+    return { needsInitialAdmin: false };
+  }
+}
+
 export async function loginWithNeon(input: {
   email: string;
   password: string;
@@ -1367,34 +1408,6 @@ export async function loginWithNeon(input: {
   const normalizedEmail = (input.email || '').trim().toLowerCase();
   const trimmedPassword = (input.password || '').trim();
 
-  // Try live backend fetch if baseUrl is set or browser runtime has server
-  if (isBrowserRuntime() && _baseUrl) {
-    try {
-      const res = await fetch(`${_baseUrl}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.user) {
-        saveAuthSession(data.token, data.user);
-        return data as { token: string; user: NeonAuthUser };
-      }
-      if (res.status >= 400 && res.status < 500) {
-        throw new ApiError(res.status, data?.error || 'Sign-in failed.', data, {
-          method: 'POST',
-          url: '/api/auth/login',
-        });
-      }
-    } catch (err) {
-      if (err instanceof ApiError) {
-        throw err;
-      }
-      // If network unreachable, proceed to offline fallback
-    }
-  }
-
-  // Offline / mock authentication fallback
   if (!normalizedEmail) {
     throw new ApiError(400, 'Email address is required.', { error: 'Email address is required.' }, {
       method: 'POST',
@@ -1408,6 +1421,36 @@ export async function loginWithNeon(input: {
     });
   }
 
+  // In browser runtime, always authenticate against the live backend (no demo account fallback)
+  if (isBrowserRuntime()) {
+    const url = `${_baseUrl || ''}/api/auth/login`;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, password: trimmedPassword }),
+      });
+    } catch {
+      throw new ApiError(
+        503,
+        'Authentication server is unreachable. Please verify your connection and try again.',
+        { error: 'Authentication server is unreachable.' },
+        { method: 'POST', url },
+      );
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.user && data?.token) {
+      saveAuthSession(data.token, data.user);
+      return data as { token: string; user: NeonAuthUser };
+    }
+    throw new ApiError(res.status || 401, data?.error || 'Invalid email or password.', data, {
+      method: 'POST',
+      url,
+    });
+  }
+
+  // Non-browser Node test fallback
   const account = PRESEEDED_AUTH_ACCOUNTS[normalizedEmail];
   if (!account) {
     throw new ApiError(401, 'Invalid work email or account not found.', { error: 'Invalid work email or account not found.' }, {
@@ -1435,17 +1478,28 @@ export async function registerWithNeon(input: {
   lastName?: string;
   office?: string;
 }): Promise<{ token: string; user: NeonAuthUser }> {
-  if (isBrowserRuntime() && _baseUrl) {
-    const res = await fetch(`${_baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
+  if (isBrowserRuntime()) {
+    const url = `${_baseUrl || ''}/api/auth/register`;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+    } catch {
+      throw new ApiError(
+        503,
+        'Registration server is unreachable. Please verify your connection and try again.',
+        { error: 'Registration server is unreachable.' },
+        { method: 'POST', url },
+      );
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new ApiError(res.status, data?.error || 'Registration failed.', data, {
         method: 'POST',
-        url: '/api/auth/register',
+        url,
       });
     }
     saveAuthSession(data.token, data.user);
@@ -1470,9 +1524,9 @@ export async function registerWithNeon(input: {
 export async function logoutWithNeon(): Promise<void> {
   const token = getStoredAuthToken();
   clearAuthSession();
-  if (isBrowserRuntime() && token && _baseUrl) {
+  if (isBrowserRuntime() && token) {
     try {
-      await fetch(`${_baseUrl}/api/auth/logout`, {
+      await fetch(`${_baseUrl || ''}/api/auth/logout`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -1484,12 +1538,13 @@ export async function logoutWithNeon(): Promise<void> {
 
 export async function fetchNeonSession(): Promise<NeonAuthUser | null> {
   const token = getStoredAuthToken();
-  if (!token || !isBrowserRuntime() || !_baseUrl) return getStoredAuthUser();
+  if (!token) return null;
+  if (!isBrowserRuntime()) return getStoredAuthUser();
   try {
-    const res = await fetch(`${_baseUrl}/api/auth/me`, {
+    const res = await fetch(`${_baseUrl || ''}/api/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (res.status === 401) {
+    if (res.status === 401 || res.status === 403) {
       clearAuthSession();
       return null;
     }
@@ -1499,6 +1554,7 @@ export async function fetchNeonSession(): Promise<NeonAuthUser | null> {
       saveAuthSession(token, data.user);
       return data.user as NeonAuthUser;
     }
+    clearAuthSession();
     return null;
   } catch {
     return getStoredAuthUser();

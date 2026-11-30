@@ -79,7 +79,8 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   fullName: string;
-  role: 'admin' | 'staff';
+  role: 'admin' | 'marketer' | 'hr';
+  status?: 'active' | 'suspended';
   office: string;
   createdAt: string;
 }
@@ -620,55 +621,10 @@ export async function ensureDatabaseInitialized(): Promise<void> {
         );
       `);
 
-      // Seed default admin users if none exist
-      const userCountRes = await client.query<{ count: string }>('SELECT COUNT(*) AS count FROM collat_users');
-      if (Number(userCountRes.rows[0]?.count ?? 0) === 0) {
-        const nowIso = new Date().toISOString();
-        const { hash, salt } = hashPassword('Collage2026!');
-        await client.query(
-          `INSERT INTO collat_users (id, email, password_hash, salt, first_name, last_name, full_name, role, office, created_at)
-           VALUES
-             ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10),
-             ($11, $12, $3, $4, $13, $14, $15, $8, $9, $10)
-           ON CONFLICT (email) DO NOTHING`,
-          [
-            'usr-kojo-nathan',
-            'kojo@collage.com.gh',
-            hash,
-            salt,
-            'Kojo',
-            'Nathan',
-            'Kojo Nathan',
-            'admin',
-            'Accra HQ',
-            nowIso,
-            'usr-admin-collage',
-            'admin@collage.com.gh',
-            'Kojo',
-            'Admin',
-            'Kojo Admin',
-          ],
-        );
-      }
-
-      // Seed ERP tables if collat_clients is empty
-      const clientCountRes = await client.query<{ count: string }>('SELECT COUNT(*) AS count FROM collat_clients');
-      if (Number(clientCountRes.rows[0]?.count ?? 0) === 0) {
-        await seedErpTables(client);
-      } else {
-        // Backfill default marketer assignments on pre-existing seed clients if null
-        const seed = buildSeedData();
-        for (const c of seed.clients) {
-          if (c.assignedMarketerId) {
-            await client.query(
-              `UPDATE collat_clients
-               SET assigned_marketer_id = $2, assigned_marketer_name = $3, assigned_marketer_email = $4
-               WHERE id = $1 AND assigned_marketer_id IS NULL`,
-              [c.id, c.assignedMarketerId, c.assignedMarketerName, c.assignedMarketerEmail],
-            );
-          }
-        }
-      }
+      await client.query(`
+        ALTER TABLE collat_users
+        ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+      `);
     } finally {
       client.release();
     }
@@ -933,6 +889,32 @@ function hydrateDoc(
 
 // --- Authentication & Sessions ---
 
+function mapUserRow(row: Record<string, unknown>): AuthUser {
+  const rawRole = String(row.role || 'marketer');
+  const role: AuthUser['role'] =
+    rawRole === 'admin' || rawRole === 'marketer' || rawRole === 'hr' ? rawRole : 'admin';
+  const rawStatus = String(row.status || 'active');
+  const status: 'active' | 'suspended' = rawStatus === 'suspended' ? 'suspended' : 'active';
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    firstName: String(row.first_name),
+    lastName: String(row.last_name),
+    fullName: String(row.full_name),
+    role,
+    status,
+    office: String(row.office || 'Accra HQ'),
+    createdAt: String(row.created_at),
+  };
+}
+
+export async function getAuthSetupStatus(): Promise<{ needsInitialAdmin: boolean }> {
+  await ensureDatabaseInitialized();
+  const pool = getPool();
+  const countRes = await pool.query<{ count: string }>('SELECT COUNT(*) AS count FROM collat_users');
+  return { needsInitialAdmin: Number(countRes.rows[0]?.count ?? 0) === 0 };
+}
+
 export async function registerUser(input: {
   email: string;
   password: string;
@@ -942,6 +924,14 @@ export async function registerUser(input: {
 }): Promise<{ token: string; user: AuthUser }> {
   await ensureDatabaseInitialized();
   const pool = getPool();
+
+  const userCountRes = await pool.query<{ count: string }>('SELECT COUNT(*) AS count FROM collat_users');
+  if (Number(userCountRes.rows[0]?.count ?? 0) > 0) {
+    throw new HttpApiError(
+      403,
+      'Public registration is disabled. Ask an administrator to create your account.',
+    );
+  }
 
   const email = (input.email || '').trim().toLowerCase();
   const password = input.password || '';
@@ -970,8 +960,8 @@ export async function registerUser(input: {
   const nowIso = new Date().toISOString();
 
   await pool.query(
-    `INSERT INTO collat_users (id, email, password_hash, salt, first_name, last_name, full_name, role, office, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, 'admin', $8, $9)`,
+    `INSERT INTO collat_users (id, email, password_hash, salt, first_name, last_name, full_name, role, status, office, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'admin', 'active', $8, $9)`,
     [id, email, hash, salt, firstName, lastName, fullName, office, nowIso],
   );
 
@@ -991,6 +981,7 @@ export async function registerUser(input: {
       lastName,
       fullName,
       role: 'admin',
+      status: 'active',
       office,
       createdAt: nowIso,
     },
@@ -1016,6 +1007,9 @@ export async function loginUser(input: {
   if (!row || !verifyPassword(password, String(row.password_hash), String(row.salt))) {
     throw new HttpApiError(401, 'Invalid email or password.');
   }
+  if (String(row.status || 'active') === 'suspended') {
+    throw new HttpApiError(403, 'Your account has been suspended. Contact an administrator.');
+  }
 
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -1026,16 +1020,7 @@ export async function loginUser(input: {
 
   return {
     token,
-    user: {
-      id: String(row.id),
-      email: String(row.email),
-      firstName: String(row.first_name),
-      lastName: String(row.last_name),
-      fullName: String(row.full_name),
-      role: (row.role as 'admin' | 'staff') || 'admin',
-      office: String(row.office || 'Accra HQ'),
-      createdAt: String(row.created_at),
-    },
+    user: mapUserRow(row),
   };
 }
 
@@ -1051,17 +1036,137 @@ export async function getUserByToken(token: string | null | undefined): Promise<
     [token],
   );
   const row = res.rows[0];
-  if (!row) return null;
+  if (!row || String(row.status || 'active') === 'suspended') return null;
+  return mapUserRow(row);
+}
+
+export async function listAdminUsersFromDb(): Promise<AuthUser[]> {
+  await ensureDatabaseInitialized();
+  const pool = getPool();
+  const res = await pool.query('SELECT * FROM collat_users ORDER BY created_at DESC');
+  return res.rows.map((row) => mapUserRow(row));
+}
+
+export async function createAdminUserInDb(input: {
+  email: string;
+  fullName: string;
+  firstName?: string;
+  lastName?: string;
+  role?: 'admin' | 'marketer' | 'hr';
+  office?: string;
+  password: string;
+}): Promise<AuthUser> {
+  await ensureDatabaseInitialized();
+  const pool = getPool();
+
+  const email = (input.email || '').trim().toLowerCase();
+  const fullNameInput = (input.fullName || '').trim();
+  const parts = fullNameInput.split(/\s+/).filter(Boolean);
+  const firstName = (input.firstName || parts[0] || '').trim();
+  const lastName = (input.lastName || parts.slice(1).join(' ') || '').trim();
+  const fullName = fullNameInput || [firstName, lastName].filter(Boolean).join(' ');
+  const password = input.password || '';
+  const office = (input.office || 'Accra HQ').trim() || 'Accra HQ';
+  const role: AuthUser['role'] =
+    input.role === 'admin' || input.role === 'marketer' || input.role === 'hr'
+      ? input.role
+      : 'marketer';
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new HttpApiError(400, 'Please enter a valid work email address.');
+  }
+  if (!fullName) {
+    throw new HttpApiError(400, 'Full name is required.');
+  }
+  if (password.length < 6) {
+    throw new HttpApiError(400, 'Password must be at least 6 characters long.');
+  }
+
+  const existing = await pool.query('SELECT id FROM collat_users WHERE email = $1', [email]);
+  if (existing.rows.length > 0) {
+    throw new HttpApiError(409, 'An account with this email already exists.');
+  }
+
+  const id = genId('usr');
+  const { hash, salt } = hashPassword(password);
+  const nowIso = new Date().toISOString();
+
+  await pool.query(
+    `INSERT INTO collat_users (id, email, password_hash, salt, first_name, last_name, full_name, role, status, office, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, $10)`,
+    [id, email, hash, salt, firstName || fullName, lastName, fullName, role, office, nowIso],
+  );
+
   return {
-    id: String(row.id),
-    email: String(row.email),
-    firstName: String(row.first_name),
-    lastName: String(row.last_name),
-    fullName: String(row.full_name),
-    role: (row.role as 'admin' | 'staff') || 'admin',
-    office: String(row.office || 'Accra HQ'),
-    createdAt: String(row.created_at),
+    id,
+    email,
+    firstName: firstName || fullName,
+    lastName,
+    fullName,
+    role,
+    status: 'active',
+    office,
+    createdAt: nowIso,
   };
+}
+
+export async function updateAdminUserInDb(
+  id: string,
+  input: {
+    role?: 'admin' | 'marketer' | 'hr';
+    status?: 'active' | 'suspended';
+    office?: string;
+    password?: string;
+  },
+): Promise<AuthUser> {
+  await ensureDatabaseInitialized();
+  const pool = getPool();
+
+  const existingRes = await pool.query('SELECT * FROM collat_users WHERE id = $1', [id]);
+  const existing = existingRes.rows[0];
+  if (!existing) {
+    throw new HttpApiError(404, 'User not found.');
+  }
+
+  const nextRole: AuthUser['role'] =
+    input.role === 'admin' || input.role === 'marketer' || input.role === 'hr'
+      ? input.role
+      : (String(existing.role) as AuthUser['role']);
+  const nextStatus: 'active' | 'suspended' =
+    input.status === 'active' || input.status === 'suspended'
+      ? input.status
+      : (String(existing.status || 'active') as 'active' | 'suspended');
+  const nextOffice =
+    typeof input.office === 'string' && input.office.trim()
+      ? input.office.trim()
+      : String(existing.office || 'Accra HQ');
+
+  if (typeof input.password === 'string' && input.password.length > 0) {
+    if (input.password.length < 6) {
+      throw new HttpApiError(400, 'Password must be at least 6 characters long.');
+    }
+    const { hash, salt } = hashPassword(input.password);
+    await pool.query(
+      `UPDATE collat_users
+       SET role = $2, status = $3, office = $4, password_hash = $5, salt = $6
+       WHERE id = $1`,
+      [id, nextRole, nextStatus, nextOffice, hash, salt],
+    );
+  } else {
+    await pool.query(
+      `UPDATE collat_users
+       SET role = $2, status = $3, office = $4
+       WHERE id = $1`,
+      [id, nextRole, nextStatus, nextOffice],
+    );
+  }
+
+  if (nextStatus === 'suspended') {
+    await pool.query('DELETE FROM collat_sessions WHERE user_id = $1', [id]);
+  }
+
+  const updatedRes = await pool.query('SELECT * FROM collat_users WHERE id = $1', [id]);
+  return mapUserRow(updatedRes.rows[0]);
 }
 
 export async function logoutToken(token: string | null | undefined): Promise<void> {

@@ -13,6 +13,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import {
+  Redirect,
   Route,
   Switch,
   Link,
@@ -143,20 +144,11 @@ const clerkPubKey = rawClerkKey
 const hasClerk = Boolean(clerkPubKey);
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 
-const mockUser = {
-  isLoaded: true as const,
-  isSignedIn: true as const,
-  role: 'admin' as UserRole,
-  user: {
-    id: 'usr-admin-kojo',
-    email: 'admin@collage.com.gh',
-    firstName: 'Kojo',
-    lastName: 'Nathan',
-    fullName: 'Kojo Nathan',
-    role: 'admin' as UserRole,
-    office: 'Accra HQ',
-    primaryEmailAddress: { emailAddress: 'Accra HQ' },
-  },
+const unauthenticatedUser: AppUser = {
+  isLoaded: true,
+  isSignedIn: false,
+  role: 'marketer',
+  user: null,
 };
 
 type AppUser = {
@@ -172,7 +164,7 @@ type AppUser = {
     role: UserRole;
     office: string;
     primaryEmailAddress: { emailAddress: string };
-  };
+  } | null;
 };
 
 type AppClerkCtx = {
@@ -181,7 +173,7 @@ type AppClerkCtx = {
   setActiveRole?: (role: UserRole) => void;
 };
 
-const AppUserContext = createContext<AppUser>(mockUser);
+const AppUserContext = createContext<AppUser>(unauthenticatedUser);
 const AppClerkContext = createContext<AppClerkCtx>({
   signOut: () => {
     void logoutWithNeon();
@@ -196,47 +188,56 @@ function useAppClerk() {
   return useContext(AppClerkContext);
 }
 
-function mapNeonUserToAppUser(u: NeonAuthUser | null): AppUser {
-  const user = u || {
-    id: 'usr-admin-kojo',
-    email: 'admin@collage.com.gh',
-    firstName: 'Kojo',
-    lastName: 'Nathan',
-    fullName: 'Kojo Nathan',
-    role: 'admin' as UserRole,
-    office: 'Accra HQ',
-    createdAt: '2026-01-01T00:00:00.000Z',
-  };
-  const role = (user.role as UserRole) || 'admin';
+function mapNeonUserToAppUser(u: NeonAuthUser | null, isLoaded = true): AppUser {
+  if (!u) {
+    return {
+      isLoaded,
+      isSignedIn: false,
+      role: 'marketer',
+      user: null,
+    };
+  }
+  const role = (u.role as UserRole) || 'marketer';
   return {
-    isLoaded: true as const,
-    isSignedIn: true as const,
+    isLoaded,
+    isSignedIn: true,
     role,
     user: {
-      id: user.id,
-      email: user.email,
-      firstName: user.firstName || 'Kojo',
-      lastName: user.lastName || 'Nathan',
-      fullName: user.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Kojo Nathan',
+      id: u.id,
+      email: u.email,
+      firstName: u.firstName || u.fullName || 'Operator',
+      lastName: u.lastName || '',
+      fullName: u.fullName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
       role,
-      office: user.office || 'Accra HQ',
-      primaryEmailAddress: { emailAddress: user.office || user.email || 'Accra HQ' },
+      office: u.office || 'Accra HQ',
+      primaryEmailAddress: { emailAddress: u.office || u.email || 'Accra HQ' },
     },
   };
 }
 
 function NeonAuthProvider({ children }: { children: ReactNode }) {
   const [neonUser, setNeonUser] = useState<NeonAuthUser | null>(() => getStoredAuthUser());
+  const [authLoaded, setAuthLoaded] = useState(false);
 
   useEffect(() => {
-    void syncStoreFromNeon().then((synced) => {
-      if (synced) {
-        queryClient.invalidateQueries();
-      }
-    });
-    void fetchNeonSession().then((u) => {
-      if (u) setNeonUser(u);
-    });
+    let active = true;
+    void fetchNeonSession()
+      .then(async (u) => {
+        if (!active) return;
+        setNeonUser(u);
+        if (u) {
+          const synced = await syncStoreFromNeon();
+          if (synced) {
+            queryClient.invalidateQueries();
+          }
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const signOut = (opts?: unknown) => {
@@ -250,22 +251,9 @@ function NeonAuthProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const setActiveRole = (role: UserRole) => {
-    const email =
-      role === 'admin'
-        ? 'admin@collage.com.gh'
-        : role === 'marketer'
-          ? 'marketer@collage.com.gh'
-          : 'hr@collage.com.gh';
-    const account = PRESEEDED_ACCOUNTS[email];
-    if (account) {
-      setNeonUser(account.user);
-    }
-  };
-
   return (
-    <AppUserContext.Provider value={mapNeonUserToAppUser(neonUser)}>
-      <AppClerkContext.Provider value={{ signOut, setNeonUser, setActiveRole }}>
+    <AppUserContext.Provider value={mapNeonUserToAppUser(neonUser, authLoaded)}>
+      <AppClerkContext.Provider value={{ signOut, setNeonUser }}>
         {children}
       </AppClerkContext.Provider>
     </AppUserContext.Provider>
@@ -414,10 +402,9 @@ function Shell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accessPending, setAccessPending] = useState(false);
-  const [resetDone, setResetDone] = useState(false);
   const queryClient = useQueryClient();
-  const { user, isLoaded } = useAppUser();
-  const { signOut, setNeonUser } = useAppClerk();
+  const { user, isLoaded, isSignedIn } = useAppUser();
+  const { signOut } = useAppClerk();
 
   useEffect(() => {
     const q = queryClient.getQueryCache().subscribe((event) => {
@@ -440,17 +427,21 @@ function Shell({ children }: { children: ReactNode }) {
     };
   }, [queryClient]);
 
-  const currentRole: UserRole = (user?.role as UserRole) || 'admin';
+  if (!isSignedIn || !user) {
+    if (!isLoaded) {
+      return (
+        <div className="flex min-h-dvh items-center justify-center bg-[#f6f6f7] text-xs font-mono text-neutral-500">
+          Verifying workspace session...
+        </div>
+      );
+    }
+    return <Redirect to="/sign-in" />;
+  }
+
+  const currentRole: UserRole = (user.role as UserRole) || 'marketer';
   const roleName = currentRole === 'admin' ? 'Admin' : currentRole === 'marketer' ? 'Marketer' : 'HR';
   const nav = getNavigationItemsForRole(currentRole);
   const page = nav.find((x) => location === x.href || location.startsWith(`${x.href}/`))?.label ?? (location === '/privacy' ? 'Privacy Policy' : 'Overview');
-
-  function handleResetDemo() {
-    resetErpDemoData();
-    queryClient.invalidateQueries();
-    setResetDone(true);
-    setTimeout(() => setResetDone(false), 2000);
-  }
 
   return (
     <div className="app-shell flex text-[#1D1D1B]">
@@ -580,25 +571,10 @@ function Shell({ children }: { children: ReactNode }) {
               >
                 <span>Public Portfolio</span>
               </Link>
-              <RoleSwitcher
-                currentRole={currentRole}
-                currentEmail={user?.email}
-                onRoleChange={(newUser) => {
-                  setNeonUser?.(newUser);
-                  queryClient.invalidateQueries();
-                }}
-              />
-              <button
-                type="button"
-                onClick={handleResetDemo}
-                title="Restore initial sample records (including Invoice 00211026.01)"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 sm:px-3 text-[11.5px] font-medium text-[#1D1D1B] transition-colors hover:border-neutral-300 hover:bg-neutral-50 cursor-pointer shrink-0"
-              >
-                <RotateCcw size={12} />
-                <span className="hidden sm:inline">
-                  {resetDone ? 'Demo data restored' : 'Reset demo'}
-                </span>
-              </button>
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 sm:px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-neutral-700 shrink-0">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span>{roleName}</span>
+              </span>
             </div>
           </div>
         </header>
@@ -4392,8 +4368,8 @@ function MoneyRow({
 function AuthScreen({ signup = false }: { signup?: boolean }) {
   const [, setLocation] = useLocation();
   const { setNeonUser } = useAppClerk();
-  const [email, setEmail] = useState(signup ? '' : 'kojo@collage.com.gh');
-  const [password, setPassword] = useState(signup ? '' : 'Collage2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [office, setOffice] = useState('Accra HQ');

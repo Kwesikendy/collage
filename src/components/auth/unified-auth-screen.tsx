@@ -1,65 +1,56 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { ArrowLeft, Check, Shield, Target, Users, LoaderCircle } from 'lucide-react';
+import { ArrowLeft, Check, LoaderCircle } from 'lucide-react';
 import { Brand } from '@/components/brand';
-import { loginWithNeon, type NeonAuthUser } from '@/lib/api-client/custom-fetch';
+import {
+  fetchAuthSetupStatus,
+  loginWithNeon,
+  registerWithNeon,
+  syncStoreFromNeon,
+  type NeonAuthUser,
+} from '@/lib/api-client/custom-fetch';
 
 export interface UnifiedAuthScreenProps {
   onLoginSuccess?: (user: NeonAuthUser) => void;
   signup?: boolean;
 }
 
-const DEMO_PERSONAS = [
-  {
-    role: 'admin' as const,
-    label: 'Admin (Kojo)',
-    email: 'admin@collage.com.gh',
-    password: 'Collage2026!',
-    office: 'Accra HQ',
-    badge: 'Operations & Finance',
-    icon: Shield,
-  },
-  {
-    role: 'marketer' as const,
-    label: 'Marketer (Nana)',
-    email: 'marketer@collage.com.gh',
-    password: 'Collage2026!',
-    office: 'Brand Desk',
-    badge: 'Campaigns & Leads',
-    icon: Target,
-  },
-  {
-    role: 'hr' as const,
-    label: 'HR (Efua)',
-    email: 'hr@collage.com.gh',
-    password: 'Collage2026!',
-    office: 'People Desk',
-    badge: 'People & Culture',
-    icon: Users,
-  },
-];
-
 export function UnifiedAuthScreen({
   onLoginSuccess,
   signup = false,
 }: UnifiedAuthScreenProps) {
   const [, setLocation] = useLocation();
-  const [email, setEmail] = useState('admin@collage.com.gh');
-  const [password, setPassword] = useState('Collage2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [office, setOffice] = useState('Accra HQ');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [needsInitialAdmin, setNeedsInitialAdmin] = useState(false);
 
-  async function performLogin(targetEmail: string, targetPass: string) {
+  useEffect(() => {
+    let active = true;
+    void fetchAuthSetupStatus().then((status) => {
+      if (active) setNeedsInitialAdmin(status.needsInitialAdmin);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
     setErrorMsg(null);
     setLoading(true);
     try {
-      const result = await loginWithNeon({
-        email: targetEmail,
-        password: targetPass,
-      });
+      const result = signup
+        ? await registerWithNeon({ email, password, firstName, lastName, office })
+        : await loginWithNeon({ email, password });
       if (onLoginSuccess) {
         onLoginSuccess(result.user);
       }
+      await syncStoreFromNeon();
       setLocation('/dashboard');
     } catch (err) {
       setErrorMsg(
@@ -68,17 +59,6 @@ export function UnifiedAuthScreen({
     } finally {
       setLoading(false);
     }
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    await performLogin(email, password);
-  }
-
-  function handlePersonaClick(persona: typeof DEMO_PERSONAS[number]) {
-    setEmail(persona.email);
-    setPassword(persona.password);
-    void performLogin(persona.email, persona.password);
   }
 
   return (
@@ -90,13 +70,13 @@ export function UnifiedAuthScreen({
         </div>
         <div className="my-14 max-w-[500px]">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] font-bold uppercase tracking-[.18em] text-[#E02B20]">
-            Unified Workspace Shell
+            Operations Workspace
           </div>
           <h1 className="font-sans text-[34px] font-extrabold leading-[1.1] tracking-[-0.035em] text-white md:text-[46px]">
             Every brief has a clear next step.
           </h1>
           <p className="mt-5 max-w-[420px] text-[14px] leading-relaxed text-[#aba8a1]">
-            Multi-role adaptive workspace connecting Marketing, HR, and Operations desks
+            Multi-role workspace connecting Marketing, HR, and Operations desks
             across Ghana on one unified ledger.
           </p>
 
@@ -132,50 +112,28 @@ export function UnifiedAuthScreen({
 
           <div className="panel border border-neutral-200/80 bg-white p-6 md:p-8 rounded-xl shadow-sm">
             <div className="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-[#C61C2E]">
-              Unified Sign In
+              {signup ? 'Initial Admin Setup' : 'Workspace Sign In'}
             </div>
             <h2 className="m-0 font-sans text-[24px] font-bold tracking-tight text-neutral-900">
-              Welcome to Workspace
+              {signup ? 'Create Admin Account' : 'Sign in to Collage'}
             </h2>
             <p className="mb-0 mt-1.5 text-[12.5px] leading-5 text-neutral-500">
-              Sign in with your work email or select a 1-click demo persona below.
+              {signup
+                ? 'Set up the primary administrator account for your production workspace.'
+                : 'Enter your Collage work email and password to access your desk.'}
             </p>
 
-            {/* Quick Demo Persona Pills */}
-            <div className="mt-5 rounded-lg border border-neutral-100 bg-neutral-50/70 p-3">
-              <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-500">
-                Quick Demo Personas (1-Click Sign-In)
+            {!signup && needsInitialAdmin && (
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <div className="font-semibold">No workspace accounts exist yet.</div>
+                <Link
+                  href="/sign-up"
+                  className="mt-1 inline-block font-semibold text-[#C61C2E] underline"
+                >
+                  Create the initial Admin account →
+                </Link>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {DEMO_PERSONAS.map((persona) => {
-                  const Icon = persona.icon;
-                  const isActive = email === persona.email;
-                  return (
-                    <button
-                      key={persona.role}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handlePersonaClick(persona)}
-                      className={`flex flex-col items-start rounded-md border p-2 text-left transition-all cursor-pointer ${
-                        isActive
-                          ? 'border-[#E02B20] bg-white shadow-xs'
-                          : 'border-neutral-200 bg-white hover:border-neutral-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 w-full">
-                        <Icon size={12} className="text-[#E02B20] shrink-0" />
-                        <span className="truncate text-[11px] font-bold text-neutral-800">
-                          {persona.label}
-                        </span>
-                      </div>
-                      <span className="mt-1 truncate text-[9.5px] text-neutral-400 font-mono">
-                        {persona.office}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            )}
 
             {errorMsg && (
               <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
@@ -184,15 +142,61 @@ export function UnifiedAuthScreen({
             )}
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              {signup && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11.5px] font-semibold text-neutral-700 mb-1">
+                      First Name
+                    </label>
+                    <input
+                      type="text"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      placeholder="First name"
+                      required
+                      className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11.5px] font-semibold text-neutral-700 mb-1">
+                      Last Name
+                    </label>
+                    <input
+                      type="text"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      placeholder="Last name"
+                      className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {signup && (
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-neutral-700 mb-1">
+                    Office / Desk
+                  </label>
+                  <input
+                    type="text"
+                    value={office}
+                    onChange={(e) => setOffice(e.target.value)}
+                    placeholder="Accra HQ"
+                    className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900"
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11.5px] font-semibold text-neutral-700 mb-1">
                   Work Email Address
                 </label>
                 <input
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@collage.com.gh"
+                  placeholder="name@collage.com.gh"
                   required
                   className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900"
                 />
@@ -204,9 +208,11 @@ export function UnifiedAuthScreen({
                 </label>
                 <input
                   type="password"
+                  autoComplete={signup ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Enter your password"
+                  minLength={6}
                   required
                   className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900"
                 />
@@ -220,27 +226,26 @@ export function UnifiedAuthScreen({
                 {loading ? (
                   <>
                     <LoaderCircle size={14} className="animate-spin" />
-                    <span>Authenticating...</span>
+                    <span>{signup ? 'Creating Account...' : 'Signing In...'}</span>
                   </>
                 ) : (
-                  <span>Sign In to Workspace</span>
+                  <span>{signup ? 'Create Admin Account' : 'Sign In to Workspace'}</span>
                 )}
               </button>
 
-              <div className="flex items-center justify-between pt-1 text-[11.5px] text-neutral-500">
-                <span className="font-mono text-[10.5px]">Default Pass: Collage2026!</span>
-                <Link
-                  href="/dashboard"
-                  className="text-neutral-600 hover:text-neutral-900 font-medium no-underline"
-                >
-                  Direct Overview →
-                </Link>
-              </div>
+              {signup && (
+                <div className="pt-1 text-center text-[11.5px] text-neutral-500">
+                  Already have an account?{' '}
+                  <Link href="/sign-in" className="font-semibold text-[#C61C2E] no-underline hover:underline">
+                    Sign in
+                  </Link>
+                </div>
+              )}
             </form>
           </div>
 
           <div className="mt-5 text-center text-[11px] text-neutral-400 font-mono">
-            Secure Workspace · Collage Ghana · Multi-Role Architecture
+            Secure Workspace · Collage Ghana
           </div>
         </div>
       </section>
