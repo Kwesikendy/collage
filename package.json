@@ -6,9 +6,13 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "vite build",
+    "start": "node --experimental-strip-types server.ts",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/**/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
   },
   "private": true,
   "dependencies": {
