@@ -2879,6 +2879,12 @@ export const MARKETER_ROSTER: MarketerRosterItem[] = [
     email: 'kwesi@collage.com.gh',
     office: 'Brand & Marketing Desk',
   },
+  {
+    id: 'usr-mx4pvs4y-mkeie',
+    fullName: 'J. Amankrah',
+    email: 'jamankrah@collagenmosaic.com',
+    office: 'Brand & Marketing Desk',
+  },
 ];
 
 export function isClientOwnedByMarketer(
