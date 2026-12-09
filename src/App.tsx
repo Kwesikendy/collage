@@ -3351,6 +3351,12 @@ const COLLAGE_BANK_ACCOUNTS = [
     accountNumber: '1201180001339',
     branch: 'Kaneshie Industrial',
   },
+  {
+    bank: 'Consolidated Bank Ghana (CBG)',
+    name: 'Collage N Mosaic',
+    accountNumber: '0158475100001',
+    branch: 'North Industrial Area',
+  },
 ] as const;
 
 function DocumentDetail() {
